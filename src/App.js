@@ -467,19 +467,17 @@ function Wishes({ data, balance, update }) {
     setForm({ name: "", price: "", reason: "", who: "me", url: "" });
   };
 
-  // Auto-update status when scoring: if both scored → queued
   const scoreWish = (id, key, value) => {
     update((prev) => ({
       ...prev,
-      wishes: prev.wishes.map((w) => {
-        if (w.id !== id) return w;
-        const updated = { ...w, [key]: value };
-        // Auto promote to queued if both scored
-        if (updated.scoreMe > 0 && updated.scorePartner > 0 && updated.status === "pending") {
-          updated.status = "queued";
-        }
-        return updated;
-      }),
+      wishes: prev.wishes.map((w) => w.id === id ? { ...w, [key]: value } : w),
+    }));
+  };
+
+  const joinQueue = (id) => {
+    update((prev) => ({
+      ...prev,
+      wishes: prev.wishes.map((w) => w.id === id ? { ...w, status: "queued" } : w),
     }));
   };
 
@@ -641,8 +639,11 @@ function Wishes({ data, balance, update }) {
             {detailWish.status !== "done" && (
               <div style={{ marginBottom: 16 }}>
                 <div className="label">評分</div>
-                {detailWish.status === "pending" && (
-                  <div style={{ fontSize: 12, color: "#f59e0b", marginBottom: 8 }}>⚠️ 兩人都評分後，會自動變成排隊中</div>
+                {detailWish.status === "pending" && !(detailWish.scoreMe > 0 && detailWish.scorePartner > 0) && (
+                  <div style={{ fontSize: 12, color: "#f59e0b", marginBottom: 8 }}>⚠️ 兩人都評分後，可以加入排隊</div>
+                )}
+                {detailWish.status === "pending" && detailWish.scoreMe > 0 && detailWish.scorePartner > 0 && (
+                  <div style={{ fontSize: 12, color: "#10b981", marginBottom: 8 }}>✅ 兩人都評分了，可以加入排隊！</div>
                 )}
                 <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10 }}>
                   {[["scoreMe", "我的評分"], ["scorePartner", "老婆的評分"]].map(([key, label]) => (
@@ -670,10 +671,16 @@ function Wishes({ data, balance, update }) {
 
             <div style={{ display: "flex", gap: 10, marginTop: 8 }}>
               <button className="btn btn-ghost" style={{ flex: 1, color: "#ef4444", borderColor: "#fca5a5" }} onClick={() => deleteWish(detailWish.id)}>刪除</button>
+              {detailWish.status === "pending" && !(detailWish.scoreMe > 0 && detailWish.scorePartner > 0) && (
+                <button className="btn btn-ghost" style={{ flex: 2 }} onClick={() => setShowDetail(null)}>關閉</button>
+              )}
+              {detailWish.status === "pending" && detailWish.scoreMe > 0 && detailWish.scorePartner > 0 && (
+                <button className="btn btn-primary" style={{ flex: 2 }} onClick={() => { joinQueue(detailWish.id); setShowDetail(null); }}>加入排隊</button>
+              )}
               {detailWish.status === "queued" && (
                 <button className="btn btn-primary" style={{ flex: 2 }} onClick={() => initiatePurchase(detailWish)}>購買</button>
               )}
-              {detailWish.status !== "queued" && (
+              {detailWish.status === "done" && (
                 <button className="btn btn-ghost" style={{ flex: 2 }} onClick={() => setShowDetail(null)}>關閉</button>
               )}
             </div>
