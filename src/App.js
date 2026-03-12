@@ -470,9 +470,13 @@ function Wishes({ data, balance, update }) {
   };
 
   const updateWish = (id, patch) => {
-    // If switching to "done", show purchase confirmation instead
+    // If switching to "done", check scores first
     if (patch.status === "done") {
       const wish = data.wishes.find((w) => w.id === id);
+      if (!wish.scoreMe || !wish.scorePartner) {
+        alert("⚠️ 兩個人都要評分後，才能標記為已完成喔！");
+        return;
+      }
       setPurchaseWish(wish);
       setPurchaseAmount(String(wish.price || ""));
       return;
