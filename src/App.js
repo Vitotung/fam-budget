@@ -160,7 +160,7 @@ export default function App() {
             alignItems: "center",
           }}
         >
-          家庭小金庫
+          董鄭小金庫
           {syncing && <span className="sync-dot" />}
         </div>
         <div style={{ fontSize: 34, fontWeight: 700, letterSpacing: "-0.02em" }}>
