@@ -320,27 +320,41 @@ function Dashboard({ data, balance, activeWishes, topWish, update, setTab }) {
 
 // ─── Wallet ────────────────────────────────────────────────────────────────
 function Wallet({ data, balance, update }) {
+  const EMPTY_FORM = { type: "deposit", who: "me", amount: "", note: "" };
   const [showModal, setShowModal] = useState(false);
-  const [form, setForm] = useState({ type: "deposit", who: "me", amount: "", note: "" });
+  const [editingId, setEditingId] = useState(null);
+  const [form, setForm] = useState(EMPTY_FORM);
+
+  const openAdd = () => { setEditingId(null); setForm(EMPTY_FORM); setShowModal(true); };
+  const openEdit = (t) => {
+    setEditingId(t.id);
+    setForm({ type: t.type, who: t.who, amount: String(t.amount), note: t.note || "" });
+    setShowModal(true);
+  };
 
   const submit = () => {
     if (!form.amount || isNaN(Number(form.amount))) return;
     update((prev) => ({
       ...prev,
-      transactions: [
-        ...prev.transactions,
-        {
-          id: Date.now(),
-          type: form.type,
-          who: form.who,
-          amount: Number(form.amount),
-          note: form.note,
-          date: new Date().toISOString(),
-        },
-      ],
+      transactions: editingId
+        ? prev.transactions.map((t) =>
+            t.id === editingId
+              ? { ...t, type: form.type, who: form.who, amount: Number(form.amount), note: form.note }
+              : t
+          )
+        : [
+            ...prev.transactions,
+            { id: Date.now(), type: form.type, who: form.who, amount: Number(form.amount), note: form.note, date: new Date().toISOString() },
+          ],
     }));
     setShowModal(false);
-    setForm({ type: "deposit", who: "me", amount: "", note: "" });
+    setForm(EMPTY_FORM);
+    setEditingId(null);
+  };
+
+  const deleteTransaction = (id) => {
+    update((prev) => ({ ...prev, transactions: prev.transactions.filter((t) => t.id !== id) }));
+    setShowModal(false);
   };
 
   const recent = [...data.transactions].reverse().slice(0, 30);
@@ -352,7 +366,7 @@ function Wallet({ data, balance, update }) {
           <div style={{ fontSize: 13, color: "#b07c4f", marginBottom: 4 }}>目前餘額</div>
           <div style={{ fontSize: 28, fontWeight: 700, color: "#6b4a2a" }}>NT$ {balance.toLocaleString()}</div>
         </div>
-        <button className="btn btn-primary" onClick={() => setShowModal(true)}>+ 記錄</button>
+        <button className="btn btn-primary" onClick={openAdd}>+ 記錄</button>
       </div>
 
       <div className="card">
@@ -361,13 +375,14 @@ function Wallet({ data, balance, update }) {
           <div style={{ color: "#c0a882", fontSize: 14, textAlign: "center", padding: "16px 0" }}>還沒有紀錄</div>
         ) : (
           recent.map((t) => (
-            <div key={t.id} className="tx-row">
+            <div key={t.id} className="tx-row" onClick={() => openEdit(t)} style={{ cursor: "pointer" }}>
               <div>
                 <div style={{ fontSize: 14, fontWeight: 600, color: "#4a3020" }}>
                   {t.type === "deposit" ? "💰" : "🛒"} {t.note || (t.type === "deposit" ? "存入" : "支出")}
                 </div>
                 <div style={{ fontSize: 12, color: "#b0987a", marginTop: 2 }}>
                   {t.who === "me" ? "我" : "老婆"} · {new Date(t.date).toLocaleDateString("zh-TW")}
+                  <span style={{ marginLeft: 8, color: "#c8b090" }}>點擊編輯</span>
                 </div>
               </div>
               <div style={{ fontSize: 16, fontWeight: 700, color: t.type === "deposit" ? "#10b981" : "#ef4444" }}>
@@ -381,7 +396,7 @@ function Wallet({ data, balance, update }) {
       {showModal && (
         <div className="modal-overlay" onClick={(e) => e.target === e.currentTarget && setShowModal(false)}>
           <div className="modal">
-            <div className="modal-title">記錄交易</div>
+            <div className="modal-title">{editingId ? "編輯交易" : "記錄交易"}</div>
             <div className="field">
               <label className="label">類型</label>
               <div style={{ display: "flex", gap: 8 }}>
@@ -407,8 +422,11 @@ function Wallet({ data, balance, update }) {
               <input className="input" placeholder="例：三月份存入" value={form.note} onChange={(e) => setForm((f) => ({ ...f, note: e.target.value }))} />
             </div>
             <div style={{ display: "flex", gap: 10 }}>
+              {editingId && (
+                <button className="btn btn-ghost" style={{ flex: 1, color: "#ef4444", borderColor: "#fca5a5" }} onClick={() => deleteTransaction(editingId)}>刪除</button>
+              )}
               <button className="btn btn-ghost" style={{ flex: 1 }} onClick={() => setShowModal(false)}>取消</button>
-              <button className="btn btn-primary" style={{ flex: 2 }} onClick={submit}>確認記錄</button>
+              <button className="btn btn-primary" style={{ flex: 2 }} onClick={submit}>{editingId ? "儲存" : "確認記錄"}</button>
             </div>
           </div>
         </div>
@@ -423,6 +441,9 @@ function Wishes({ data, balance, update }) {
   const [showDetail, setShowDetail] = useState(null);
   const [filter, setFilter] = useState("active");
   const [form, setForm] = useState({ name: "", price: "", reason: "", who: "me", url: "" });
+  // Purchase confirmation state
+  const [purchaseWish, setPurchaseWish] = useState(null); // wish object
+  const [purchaseAmount, setPurchaseAmount] = useState("");
 
   const addWish = () => {
     if (!form.name) return;
@@ -449,10 +470,38 @@ function Wishes({ data, balance, update }) {
   };
 
   const updateWish = (id, patch) => {
+    // If switching to "done", show purchase confirmation instead
+    if (patch.status === "done") {
+      const wish = data.wishes.find((w) => w.id === id);
+      setPurchaseWish(wish);
+      setPurchaseAmount(String(wish.price || ""));
+      return;
+    }
     update((prev) => ({
       ...prev,
       wishes: prev.wishes.map((w) => (w.id === id ? { ...w, ...patch } : w)),
     }));
+  };
+
+  const confirmPurchase = () => {
+    if (!purchaseWish) return;
+    const amount = Number(purchaseAmount) || 0;
+    update((prev) => ({
+      ...prev,
+      wishes: prev.wishes.map((w) => w.id === purchaseWish.id ? { ...w, status: "done", actualPrice: amount } : w),
+      transactions: amount > 0
+        ? [...prev.transactions, {
+            id: Date.now(),
+            type: "expense",
+            who: "me",
+            amount,
+            note: `購買：${purchaseWish.name}`,
+            date: new Date().toISOString(),
+          }]
+        : prev.transactions,
+    }));
+    setPurchaseWish(null);
+    setShowDetail(null);
   };
 
   const deleteWish = (id) => {
@@ -604,6 +653,34 @@ function Wishes({ data, balance, update }) {
             <div style={{ display: "flex", gap: 10, marginTop: 8 }}>
               <button className="btn btn-ghost" style={{ flex: 1, color: "#ef4444", borderColor: "#fca5a5" }} onClick={() => deleteWish(detailWish.id)}>刪除</button>
               <button className="btn btn-primary" style={{ flex: 2 }} onClick={() => setShowDetail(null)}>完成</button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Purchase confirmation modal */}
+      {purchaseWish && (
+        <div className="modal-overlay">
+          <div className="modal">
+            <div className="modal-title">🎉 買到了！</div>
+            <div style={{ background: "#fdf5e8", border: "1px solid #e8ddd0", borderRadius: 10, padding: 12, marginBottom: 20, fontSize: 14, color: "#6b4a2a" }}>
+              <strong>{purchaseWish.name}</strong>
+              <div style={{ fontSize: 12, color: "#b07c4f", marginTop: 4 }}>預估金額：NT$ {Number(purchaseWish.price).toLocaleString()}</div>
+            </div>
+            <div className="field">
+              <label className="label">實際花費（NT$）</label>
+              <input
+                className="input"
+                type="number"
+                value={purchaseAmount}
+                onChange={(e) => setPurchaseAmount(e.target.value)}
+                style={{ fontSize: 18, fontWeight: 700, color: "#6b4a2a" }}
+              />
+              <div style={{ fontSize: 12, color: "#b07c4f", marginTop: 6 }}>確認後會自動新增一筆支出紀錄</div>
+            </div>
+            <div style={{ display: "flex", gap: 10 }}>
+              <button className="btn btn-ghost" style={{ flex: 1 }} onClick={() => setPurchaseWish(null)}>取消</button>
+              <button className="btn btn-primary" style={{ flex: 2 }} onClick={confirmPurchase}>確認完成購買</button>
             </div>
           </div>
         </div>
