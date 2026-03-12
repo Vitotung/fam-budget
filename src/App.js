@@ -34,14 +34,12 @@ function sortedWishes(wishes) {
 const STATUS_LABEL = {
   pending: "待評分",
   queued: "排隊中",
-  buying: "購買中",
-  done: "已完成",
+  done: "已購買",
 };
 
 const STATUS_COLOR = {
   pending: "#f59e0b",
   queued: "#6366f1",
-  buying: "#10b981",
   done: "#94a3b8",
 };
 
@@ -94,7 +92,7 @@ export default function App() {
 
   const balance = calcBalance(data.transactions);
   const activeWishes = sortedWishes(
-    data.wishes.filter((w) => w.status !== "done")
+    data.wishes.filter((w) => w.status === "queued")
   ).slice(0, 3);
   const topWish = activeWishes[0];
 
@@ -441,9 +439,9 @@ function Wishes({ data, balance, update }) {
   const [showDetail, setShowDetail] = useState(null);
   const [filter, setFilter] = useState("active");
   const [form, setForm] = useState({ name: "", price: "", reason: "", who: "me", url: "" });
-  // Purchase confirmation state
-  const [purchaseWish, setPurchaseWish] = useState(null); // wish object
+  const [purchaseWish, setPurchaseWish] = useState(null);
   const [purchaseAmount, setPurchaseAmount] = useState("");
+  const [purchaseError, setPurchaseError] = useState("");
 
   const addWish = () => {
     if (!form.name) return;
@@ -469,30 +467,40 @@ function Wishes({ data, balance, update }) {
     setForm({ name: "", price: "", reason: "", who: "me", url: "" });
   };
 
-  const updateWish = (id, patch) => {
-    // If switching to "done", check scores first
-    if (patch.status === "done") {
-      const wish = data.wishes.find((w) => w.id === id);
-      if (!wish.scoreMe || !wish.scorePartner) {
-        alert("⚠️ 兩個人都要評分後，才能標記為已完成喔！");
-        return;
-      }
-      setPurchaseWish(wish);
-      setPurchaseAmount(String(wish.price || ""));
-      return;
-    }
+  // Auto-update status when scoring: if both scored → queued
+  const scoreWish = (id, key, value) => {
     update((prev) => ({
       ...prev,
-      wishes: prev.wishes.map((w) => (w.id === id ? { ...w, ...patch } : w)),
+      wishes: prev.wishes.map((w) => {
+        if (w.id !== id) return w;
+        const updated = { ...w, [key]: value };
+        // Auto promote to queued if both scored
+        if (updated.scoreMe > 0 && updated.scorePartner > 0 && updated.status === "pending") {
+          updated.status = "queued";
+        }
+        return updated;
+      }),
     }));
+  };
+
+  const initiatePurchase = (wish) => {
+    setPurchaseWish(wish);
+    setPurchaseAmount(String(wish.price || ""));
+    setPurchaseError("");
   };
 
   const confirmPurchase = () => {
     if (!purchaseWish) return;
     const amount = Number(purchaseAmount) || 0;
+    if (amount > balance) {
+      setPurchaseError(`餘額不足！目前只有 NT$ ${balance.toLocaleString()}，再等等不要衝動 😅`);
+      return;
+    }
     update((prev) => ({
       ...prev,
-      wishes: prev.wishes.map((w) => w.id === purchaseWish.id ? { ...w, status: "done", actualPrice: amount } : w),
+      wishes: prev.wishes.map((w) =>
+        w.id === purchaseWish.id ? { ...w, status: "done", actualPrice: amount } : w
+      ),
       transactions: amount > 0
         ? [...prev.transactions, {
             id: Date.now(),
@@ -525,7 +533,7 @@ function Wishes({ data, balance, update }) {
     <div>
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 14 }}>
         <div style={{ display: "flex", gap: 6 }}>
-          {[["active", "進行中"], ["done", "已完成"]].map(([v, l]) => (
+          {[["active", "進行中"], ["done", "已購買"]].map(([v, l]) => (
             <button key={v} className={`btn ${filter === v ? "btn-primary" : "btn-ghost"}`} style={{ padding: "6px 14px", fontSize: 13 }} onClick={() => setFilter(v)}>{l}</button>
           ))}
         </div>
@@ -535,15 +543,17 @@ function Wishes({ data, balance, update }) {
       {displayed.length === 0 ? (
         <div style={{ textAlign: "center", padding: "40px 20px", color: "#c0a882" }}>
           <div style={{ fontSize: 40, marginBottom: 12 }}>✨</div>
-          <div>{filter === "active" ? "還沒有願望，快來新增！" : "還沒有完成的願望"}</div>
+          <div>{filter === "active" ? "還沒有願望，快來新增！" : "還沒有購買的願望"}</div>
         </div>
       ) : (
         displayed.map((w, i) => (
-          <div key={w.id} className={`wish-card ${i === 0 && filter === "active" ? "top" : ""}`} onClick={() => setShowDetail(w.id)} style={{ cursor: "pointer" }}>
+          <div key={w.id} className={`wish-card ${i === 0 && filter === "active" && w.status === "queued" ? "top" : ""}`} onClick={() => setShowDetail(w.id)} style={{ cursor: "pointer" }}>
             <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", marginBottom: 6 }}>
               <div style={{ flex: 1, minWidth: 0 }}>
                 <div style={{ display: "flex", alignItems: "center", gap: 6, marginBottom: 2 }}>
-                  {i === 0 && filter === "active" && <span style={{ fontSize: 11, background: "#c8935a", color: "#fff", borderRadius: 4, padding: "1px 6px", fontWeight: 700 }}>TOP</span>}
+                  {i === 0 && filter === "active" && w.status === "queued" && (
+                    <span style={{ fontSize: 11, background: "#c8935a", color: "#fff", borderRadius: 4, padding: "1px 6px", fontWeight: 700 }}>TOP</span>
+                  )}
                   <div style={{ fontSize: 15, fontWeight: 700, color: "#4a3020" }}>{w.name}</div>
                 </div>
                 <div style={{ fontSize: 12, color: "#b0987a" }}>{w.who === "me" ? "我" : "老婆"}提議 · NT$ {Number(w.price).toLocaleString()}</div>
@@ -554,7 +564,7 @@ function Wishes({ data, balance, update }) {
               </div>
             </div>
             {w.reason && <div style={{ fontSize: 12, color: "#9a7a5a", fontStyle: "italic", marginTop: 4 }}>「{w.reason}」</div>}
-            {w.price > 0 && filter === "active" && (
+            {w.price > 0 && filter === "active" && w.status === "queued" && (
               <div className="progress-bar" style={{ marginTop: 8 }}>
                 <div className="progress-fill" style={{ width: `${Math.min(100, (balance / w.price) * 100)}%` }} />
               </div>
@@ -627,36 +637,45 @@ function Wishes({ data, balance, update }) {
               </a>
             )}
 
-            <div style={{ marginBottom: 16 }}>
-              <div className="label">評分</div>
-              <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10 }}>
-                {[["scoreMe", "我的評分"], ["scorePartner", "老婆的評分"]].map(([key, label]) => (
-                  <div key={key} style={{ background: "#fdf5e8", borderRadius: 10, padding: 10 }}>
-                    <div style={{ fontSize: 12, color: "#b07c4f", marginBottom: 6 }}>{label}</div>
-                    <div style={{ display: "flex", gap: 2 }}>
-                      {[1, 2, 3, 4, 5].map((n) => (
-                        <span key={n} className="star" onClick={() => updateWish(detailWish.id, { [key]: n })}>
-                          {n <= (detailWish[key] || 0) ? "⭐" : "☆"}
-                        </span>
-                      ))}
+            {/* Scoring — only show if not yet purchased */}
+            {detailWish.status !== "done" && (
+              <div style={{ marginBottom: 16 }}>
+                <div className="label">評分</div>
+                {detailWish.status === "pending" && (
+                  <div style={{ fontSize: 12, color: "#f59e0b", marginBottom: 8 }}>⚠️ 兩人都評分後，會自動變成排隊中</div>
+                )}
+                <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10 }}>
+                  {[["scoreMe", "我的評分"], ["scorePartner", "老婆的評分"]].map(([key, label]) => (
+                    <div key={key} style={{ background: "#fdf5e8", borderRadius: 10, padding: 10 }}>
+                      <div style={{ fontSize: 12, color: "#b07c4f", marginBottom: 6 }}>{label}</div>
+                      <div style={{ display: "flex", gap: 2 }}>
+                        {[1, 2, 3, 4, 5].map((n) => (
+                          <span key={n} className="star" onClick={() => scoreWish(detailWish.id, key, n)}>
+                            {n <= (detailWish[key] || 0) ? "⭐" : "☆"}
+                          </span>
+                        ))}
+                      </div>
                     </div>
-                  </div>
-                ))}
+                  ))}
+                </div>
               </div>
-            </div>
+            )}
 
-            <div className="field">
-              <label className="label">狀態</label>
-              <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
-                {Object.entries(STATUS_LABEL).map(([v, l]) => (
-                  <button key={v} className={`btn ${detailWish.status === v ? "btn-primary" : "btn-ghost"}`} style={{ padding: "5px 12px", fontSize: 12 }} onClick={() => updateWish(detailWish.id, { status: v })}>{l}</button>
-                ))}
+            {/* Already purchased info */}
+            {detailWish.status === "done" && detailWish.actualPrice > 0 && (
+              <div style={{ background: "#f0faf4", border: "1px solid #a7f0c4", borderRadius: 10, padding: 12, marginBottom: 16, fontSize: 14, color: "#2d6a4f" }}>
+                ✅ 實際花費：NT$ {Number(detailWish.actualPrice).toLocaleString()}
               </div>
-            </div>
+            )}
 
             <div style={{ display: "flex", gap: 10, marginTop: 8 }}>
               <button className="btn btn-ghost" style={{ flex: 1, color: "#ef4444", borderColor: "#fca5a5" }} onClick={() => deleteWish(detailWish.id)}>刪除</button>
-              <button className="btn btn-primary" style={{ flex: 2 }} onClick={() => setShowDetail(null)}>完成</button>
+              {detailWish.status === "queued" && (
+                <button className="btn btn-primary" style={{ flex: 2 }} onClick={() => initiatePurchase(detailWish)}>購買</button>
+              )}
+              {detailWish.status !== "queued" && (
+                <button className="btn btn-ghost" style={{ flex: 2 }} onClick={() => setShowDetail(null)}>關閉</button>
+              )}
             </div>
           </div>
         </div>
@@ -666,10 +685,11 @@ function Wishes({ data, balance, update }) {
       {purchaseWish && (
         <div className="modal-overlay">
           <div className="modal">
-            <div className="modal-title">🎉 買到了！</div>
+            <div className="modal-title">🛒 確認購買</div>
             <div style={{ background: "#fdf5e8", border: "1px solid #e8ddd0", borderRadius: 10, padding: 12, marginBottom: 20, fontSize: 14, color: "#6b4a2a" }}>
               <strong>{purchaseWish.name}</strong>
               <div style={{ fontSize: 12, color: "#b07c4f", marginTop: 4 }}>預估金額：NT$ {Number(purchaseWish.price).toLocaleString()}</div>
+              <div style={{ fontSize: 12, color: "#b07c4f", marginTop: 2 }}>目前餘額：NT$ {balance.toLocaleString()}</div>
             </div>
             <div className="field">
               <label className="label">實際花費（NT$）</label>
@@ -677,14 +697,17 @@ function Wishes({ data, balance, update }) {
                 className="input"
                 type="number"
                 value={purchaseAmount}
-                onChange={(e) => setPurchaseAmount(e.target.value)}
+                onChange={(e) => { setPurchaseAmount(e.target.value); setPurchaseError(""); }}
                 style={{ fontSize: 18, fontWeight: 700, color: "#6b4a2a" }}
               />
-              <div style={{ fontSize: 12, color: "#b07c4f", marginTop: 6 }}>確認後會自動新增一筆支出紀錄</div>
+              {purchaseError
+                ? <div style={{ fontSize: 12, color: "#ef4444", marginTop: 6, fontWeight: 600 }}>{purchaseError}</div>
+                : <div style={{ fontSize: 12, color: "#b07c4f", marginTop: 6 }}>確認後會自動新增一筆支出紀錄</div>
+              }
             </div>
             <div style={{ display: "flex", gap: 10 }}>
               <button className="btn btn-ghost" style={{ flex: 1 }} onClick={() => setPurchaseWish(null)}>取消</button>
-              <button className="btn btn-primary" style={{ flex: 2 }} onClick={confirmPurchase}>確認完成購買</button>
+              <button className="btn btn-primary" style={{ flex: 2 }} onClick={confirmPurchase}>確認購買</button>
             </div>
           </div>
         </div>
